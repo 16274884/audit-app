@@ -167,6 +167,19 @@ h1{font-size:22px;font-weight:700;margin:0;letter-spacing:-.01em}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .card.signed{background:color-mix(in srgb,var(--surface) 70%,var(--bg))}
 .card.sub{margin-left:18px;position:relative}
+.grp{border:1px solid var(--line);border-radius:14px;background:var(--soft);display:flex;flex-direction:column}
+.grp-h{display:flex;align-items:center;gap:10px;border:0;background:transparent;padding:12px 14px;text-align:left;width:100%;color:var(--ink)}
+.grp-ic{width:18px;height:14px;flex:none;border-radius:3px;background:var(--accent);position:relative;margin-top:2px}
+.grp-ic::before{content:"";position:absolute;left:0;top:-3px;width:8px;height:4px;border-radius:2px 2px 0 0;background:var(--accent)}
+.grp-n{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.grp-n b{font-size:16px}
+.grp-s{font-size:12px;color:var(--muted)}
+.grp-h .chev{transition:transform .15s}
+.grp.open>.grp-h .chev{transform:rotate(180deg)}
+.grp-b{display:flex;flex-direction:column;gap:8px;padding:0 8px 8px 18px}
+.grp-b:empty{display:none}
+.ev.grp{outline:1.5px dashed color-mix(in srgb,currentColor 55%,transparent);outline-offset:-1.5px}
+.co-chip.grp{font-weight:700}
 .card.sub::before{content:"";position:absolute;left:-12px;top:-11px;width:9px;height:33px;border-left:1.5px solid var(--line);border-bottom:1.5px solid var(--line);border-bottom-left-radius:6px}
 .c-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .card{padding:0;gap:0}
@@ -384,6 +397,10 @@ const lookup=(arr,k)=>arr.find(x=>x[0]===k)||arr[0];
 let state={settings:{lobbyDays:7},years:{}};
 let cur=null, lastSnapshot=null, toastTimer=null, store=null;
 const openSet=new Set();
+/* 그룹(폴더): 회사 위에 이름만 있는 묶음. 열고 닫은 상태는 이 기기에만 기억해요 */
+const grpOpen=new Set((()=>{try{return JSON.parse(localStorage.getItem('audit-ui-grp')||'[]')}catch(e){return []}})());
+const saveGrpOpen=()=>{try{localStorage.setItem('audit-ui-grp',JSON.stringify([...grpOpen]))}catch(e){}};
+function allGroups(){const s=new Set();Object.values(state.years).forEach(a=>a.forEach(c=>{c.grp&&s.add(c.grp)}));return [...s].sort((a,b)=>collator.compare(a,b))}
 let flt=null;
 let view='list';
 try{const v=localStorage.getItem('audit-ui-view');view=v==='cal'||v==='conf'||v==='inv'?v:'list'}catch(e){}
@@ -402,7 +419,7 @@ try{cur=localStorage.getItem(UI_KEY)}catch(e){}
 const yearsSorted=()=>Object.keys(state.years).sort();
 const list=()=>state.years[cur]||[];
 const ME='양경모';   // ICA(인차지) 회사는 조회서·보고서 담당을 이 이름으로 넣어요
-function blank(name){return {id:uid(),name:name||'',ica:'no',join:'',confirmOwner:'',confirm:'ready',reportOwner:'',sep:'todo',con:'todo',role:'none',parent:'',agm:'',lobbyOffset:state.settings.lobbyDays,signoff:false,note:'',field:[]}}
+function blank(name){return {id:uid(),name:name||'',grp:'',ica:'no',join:'',confirmOwner:'',confirm:'ready',reportOwner:'',sep:'todo',con:'todo',role:'none',parent:'',agm:'',lobbyOffset:state.settings.lobbyDays,signoff:false,note:'',field:[]}}
 function norm(c){const b=blank();return Object.assign(b,c||{})}
 
 /* dates */
@@ -726,17 +743,17 @@ function renderMain(){
 
   const listEl=document.createElement('div'); listEl.className='list';
   if(flt){
-    ordered(shown).forEach((c,i,arr)=>listEl.appendChild(card(c,arr[i-1])));
+    putCards(listEl,shown);
     if(!shown.length){const e=document.createElement('div');e.className='empty';e.innerHTML=`<p>${FILTERS[flt].miss}인 회사가 없어요. 다 끝났어요.</p>`;listEl.appendChild(e)}
   }
   else{
     if(inn.length){
       if(und.length){const h=document.createElement('div'); h.className='sec-h'; h.textContent=`참여 ${inn.length}곳`; listEl.appendChild(h)}
-      ordered(inn).forEach((c,i,arr)=>listEl.appendChild(card(c,arr[i-1])));
+      putCards(listEl,inn);
     }
     if(und.length){
       const h=document.createElement('div'); h.className='sec-h'; h.textContent=`참여 여부 미정 ${und.length}곳`; listEl.appendChild(h);
-      ordered(und).forEach((c,i,arr)=>listEl.appendChild(card(c,arr[i-1])));
+      putCards(listEl,und);
     }
   }
   if(!flt&&!inn.length&&!und.length){const e=document.createElement('div');e.className='empty';e.innerHTML='<p>참여하는 회사가 없어요. 아래 불참 목록에서 회사를 눌러 참여로 바꾸거나 새 회사를 추가하세요.</p>';listEl.appendChild(e)}
@@ -758,6 +775,25 @@ function renderMain(){
   }
 }
 
+/* 그룹이 있는 회사는 그룹 이름 자리에 폴더 하나로 모아 보여줘요 */
+function putCards(listEl,arr){
+  const byG={}, solo=[];
+  arr.forEach(c=>{if(c.grp)(byG[c.grp]=byG[c.grp]||[]).push(c);else solo.push(c)});
+  // 연결 작성 회사와 그 종속회사는 한 덩어리로 움직여요
+  const blocks=[]; ordered(solo).forEach(c=>{if(c.role==='sub'&&solo.some(x=>x.id===c.parent)&&blocks.length)blocks[blocks.length-1].cs.push(c);else blocks.push({name:c.name,cs:[c]})});
+  const units=[...blocks,...Object.keys(byG).map(g=>({name:g,g}))].sort((a,b)=>collator.compare(a.name,b.name));
+  units.forEach(u=>{
+    if(u.cs){u.cs.forEach((c,i)=>listEl.appendChild(card(c,u.cs[i-1])));return}
+    const mem=ordered(byG[u.g]), open=grpOpen.has(u.g);
+    const sg=mem.filter(c=>c.signoff).length;
+    const fd=[...new Set(mem.flatMap(c=>fieldRanges(c.field).map(rangeTxt)))];
+    const box=document.createElement('section'); box.className='grp'+(open?' open':''); box.dataset.grp=u.g;
+    box.innerHTML=`<button type="button" class="grp-h" aria-expanded="${open}"><span class="grp-ic" aria-hidden="true"></span><span class="grp-n"><b>${esc(u.g)}</b><span class="grp-s">${mem.length}곳 · Sign-off ${sg}/${mem.length}${fd.length===1?' · 필드 '+esc(fd[0]):''}</span></span><span class="chev" aria-hidden="true">▾</span></button><div class="grp-b"></div>`;
+    box.querySelector('.grp-h').onclick=()=>{open?grpOpen.delete(u.g):grpOpen.add(u.g);saveGrpOpen();renderMain()};
+    if(open){const b=box.querySelector('.grp-b');mem.forEach((c,i)=>b.appendChild(card(c,mem[i-1])))}
+    listEl.appendChild(box);
+  });
+}
 function card(c,prev){
   const el=document.createElement('article'); el.dataset.id=c.id;
   const p=c.role==='sub'?byId(c.parent):null;
@@ -930,6 +966,21 @@ function fieldRanges(days){
 const rangeTxt=r=>r[0]===r[1]?md(r[0]):`${md(r[0])}~${md(r[1])}`;
 function workdaysBetween(a,b){if(a>b)[a,b]=[b,a];const out=[];for(let k=a;k<=b;k=addDays(k,1))if(isWork(k))out.push(k);return out}
 let calView=null, calDrag=null, calSuppress=false;
+/* 같은 날 같은 일정인 그룹 회사들은 달력 칸에 그룹 이름 하나로 보여줘요 */
+function grpMerge(list){
+  const out=[], at={};
+  list.forEach(e=>{
+    const g=e.t!=='inv'&&e.c.grp; if(!g){out.push(e);return}
+    const k=g+'|'+e.t+'|'+(e.ica?1:0);
+    if(at[k]){at[k].mem.push(e.c);return}
+    at[k]={t:e.t,ica:e.ica,g,mem:[e.c],c:null}; out.push(at[k]);
+  });
+  return out.map(e=>{
+    if(!e.mem)return e;
+    if(e.mem.length===1)return {t:e.t,ica:e.ica,c:e.mem[0]};
+    return {t:e.t,ica:e.ica,grp:e.g,n:e.mem.length,c:{name:e.g,signoff:e.mem.every(c=>c.signoff)}};
+  });
+}
 function calEvents(comps){
   const ev={};
   const push=(k,e)=>{(ev[k]=ev[k]||[]).push(e)};
@@ -963,8 +1014,8 @@ function renderCalendar(m,comps){
   for(let d=1;d<=days;d++){
     const k=`${y}-${pad(mo)}-${pad(d)}`, w=(first+d-1)%7, list=ev[k]||[], h=HOLIDAYS[k];
     const b=document.createElement('button'); b.type='button'; b.className='cday'+(w===0||h?' sun':w===6?' sat':'')+(k===todayKey?' today':''); b.dataset.key=k;
-    const show=list.slice(0,3);
-    b.innerHTML=`<span class="dn">${d}</span>${h?`<span class="hn">${esc(h.length>4?h.slice(0,4):h)}</span>`:''}${show.map(e=>`<span class="ev ${e.t}${e.ica?' ica':''}${e.t==='lobby'&&e.c.signoff?' done':''}">${esc(e.c.name)}</span>`).join('')}${list.length>3?`<span class="more">+${list.length-3}</span>`:''}`;
+    const ml=grpMerge(list), show=ml.slice(0,3);
+    b.innerHTML=`<span class="dn">${d}</span>${h?`<span class="hn">${esc(h.length>4?h.slice(0,4):h)}</span>`:''}${show.map(e=>`<span class="ev ${e.t}${e.ica?' ica':''}${e.grp?' grp':''}${e.t==='lobby'&&e.c.signoff?' done':''}">${esc(e.c.name)}</span>`).join('')}${ml.length>3?`<span class="more">+${ml.length-3}</span>`:''}`;
     b.setAttribute('aria-label',`${mo}월 ${d}일${h?' '+h:''}${list.length?' 일정 '+list.length+'개':''}`);
     b.onclick=()=>{if(calSuppress){calSuppress=false;return}openDay(k,comps)};
     g.appendChild(b);
@@ -986,10 +1037,14 @@ function renderCalendar(m,comps){
     const d=parseKey(k);
     row.innerHTML=`<div class="ag-d mono${k===todayKey?' now':''}">${d.getMonth()+1}/${d.getDate()}<span>${DOW[d.getDay()]}</span></div><div class="ag-items"></div>`;
     const it=row.querySelector('.ag-items');
+    const seen={};
     agEv(k).forEach(e=>{
-      const s=document.createElement('button'); s.type='button'; s.className='ag-it '+e.t;
       const ri=e.t==='field'||e.t==='inv'?rangeAt[e.c.id+'|'+k]:null;
-      s.innerHTML=`<i class="lg ${e.t}${e.ica?' ica':''}"></i>${esc(e.c.name)} <em>${e.t==='inv'?'재고실사'+(ri&&ri.n>1?' '+rangeTxt(ri.r)+' ('+ri.n+'일)':'')+(e.c.place?' · '+esc(e.c.place):''):e.t==='field'?(e.ica?'필드(인차지)':'필드')+(ri&&ri.n>1?' '+rangeTxt(ri.r)+' ('+ri.n+'일)':''):e.t==='agm'?'주주총회':'Audit Lobby · '+(e.c.signoff?'Sign-off 완료':'Sign-off 전')}</em>`;
+      const what=e.t+'|'+(e.ica?1:0)+'|'+(ri?rangeTxt(ri.r)+ri.n:'')+'|'+(e.t==='lobby'?!!e.c.signoff:'');
+      if(e.t!=='inv'&&e.c.grp){const gk=e.c.grp+'|'+what;if(seen[gk]){seen[gk].n++;seen[gk].el.querySelector('.agn').textContent=`${e.c.grp} (${seen[gk].n}곳)`;return}}
+      const s=document.createElement('button'); s.type='button'; s.className='ag-it '+e.t;
+      if(e.t!=='inv'&&e.c.grp)seen[e.c.grp+'|'+what]={n:1,el:s};
+      s.innerHTML=`<i class="lg ${e.t}${e.ica?' ica':''}"></i><span class="agn">${esc(e.c.name)}</span> <em>${e.t==='inv'?'재고실사'+(ri&&ri.n>1?' '+rangeTxt(ri.r)+' ('+ri.n+'일)':'')+(e.c.place?' · '+esc(e.c.place):''):e.t==='field'?(e.ica?'필드(인차지)':'필드')+(ri&&ri.n>1?' '+rangeTxt(ri.r)+' ('+ri.n+'일)':''):e.t==='agm'?'주주총회':'Audit Lobby · '+(e.c.signoff?'Sign-off 완료':'Sign-off 전')}</em>`;
       s.onclick=()=>e.t==='inv'?openInvEdit(e.c.id):openDay(k,comps);
       it.appendChild(s);
     });
@@ -1031,6 +1086,18 @@ function pickCompanies(sh,comps,days,label){
   const ch=box.querySelector('.chips2');
   const cands=comps.filter(c=>c.join==='y').slice().sort((a,b)=>collator.compare(a.name,b.name));
   if(!cands.length)ch.innerHTML='<span class="fine">참여하는 회사가 없어요.</span>';
+  const gs=[...new Set(cands.map(c=>c.grp).filter(Boolean))].sort((a,b)=>collator.compare(a,b));
+  gs.forEach(g=>{
+    const mem=cands.filter(c=>c.grp===g), has=mem.every(c=>days.every(k=>(c.field||[]).includes(k)));
+    const b=document.createElement('button'); b.type='button'; b.className='co-chip grp'; b.setAttribute('aria-pressed',has);
+    b.textContent=`${g} 전체 (${mem.length})`;
+    b.onclick=()=>{
+      snapshot();
+      mem.forEach(c=>{const t=state.years[cur].find(x=>x.id===c.id);const set=new Set(t.field||[]);days.forEach(k=>has?set.delete(k):set.add(k));t.field=[...set].sort()});
+      closeSheet(); commit(has?`${g} ${mem.length}곳 필드 ${days.length}일 지웠어요`:`${g} ${mem.length}곳 필드 ${days.length}일 넣었어요`);
+    };
+    ch.appendChild(b);
+  });
   cands.forEach(c=>{
     const has=days.every(k=>(c.field||[]).includes(k));
     const b=document.createElement('button'); b.type='button'; b.className='co-chip'; b.setAttribute('aria-pressed',has);
@@ -1112,6 +1179,8 @@ function openEdit(id){
       <div><h4>${isNew?'회사 추가':esc(c.name)}</h4><div class="sub">FY${cur}</div></div>
       <div class="form">
         <label class="f">회사명<input id="eName" value="${esc(c.name)}" autocomplete="off"></label>
+        <label class="f">그룹(폴더)<input id="eGrp" list="grpList" value="${esc(c.grp||'')}" placeholder="예: 지산그룹 · 없으면 비워 두세요" autocomplete="off"></label>
+        <datalist id="grpList">${allGroups().map(g=>`<option value="${esc(g)}">`).join('')}</datalist>
         <div class="f">ICA여부<div class="seg" id="eIca"><button type="button" data-v="yes">yes</button><button type="button" data-v="no">no</button></div></div>
         <div class="f">기말 감사 참여<div class="seg" id="eJoin"><button type="button" data-v="y">참여</button><button type="button" data-v="">미정</button><button type="button" data-v="n">불참</button></div></div>
         <div class="two">
@@ -1154,10 +1223,14 @@ function openEdit(id){
       });
     };
     drawFld();
+    // 시작일을 고르면 종료일 달력이 그 날짜부터 열리고, 그 앞 날짜는 못 골라요
+    const f1=sh.querySelector('#eF1'), f2=sh.querySelector('#eF2');
+    f1.addEventListener('change',()=>{const a=f1.value;f2.min=a||'';if(a&&(!f2.value||f2.value<a))f2.value=a});
     sh.querySelector('#eFAdd').onclick=()=>{
       const a=sh.querySelector('#eF1').value, b=sh.querySelector('#eF2').value||a; if(!a){sh.querySelector('#eF1').focus();return}
+      if(b<a){f2.value=a;f2.focus();return}
       const ds=a===b?[a]:workdaysBetween(a,b); c.field=[...new Set([...c.field,...ds])].sort();
-      sh.querySelector('#eF1').value=''; sh.querySelector('#eF2').value=''; drawFld();
+      f1.value=''; f2.value=''; f2.min=''; drawFld();
     };
     const lob=()=>{const a=sh.querySelector('#eAgm').value, o=Number(sh.querySelector('#eOff').value)||0;sh.querySelector('#eLobby').textContent=a?`→ ${md(addDays(a,-o))}까지`:''};
     sh.querySelector('#eAgm').oninput=lob; sh.querySelector('#eOff').oninput=lob; lob();
@@ -1171,7 +1244,7 @@ function openEdit(id){
       const arr=state.years[cur];
       let t=isNew?c:arr.find(x=>x.id===c.id);
       const wasParent=t.role==='parent';
-      Object.assign(t,{name,ica,join,role,parent:role==='sub'?parent:'',confirmOwner:sh.querySelector('#eCO').value.trim(),reportOwner:sh.querySelector('#eRO').value.trim(),
+      Object.assign(t,{name,grp:sh.querySelector('#eGrp').value.trim(),ica,join,role,parent:role==='sub'?parent:'',confirmOwner:sh.querySelector('#eCO').value.trim(),reportOwner:sh.querySelector('#eRO').value.trim(),
         agm:sh.querySelector('#eAgm').value,field:c.field,lobbyOffset:Number(sh.querySelector('#eOff').value)||0,note:sh.querySelector('#eNote').value.trim()});
       if(role==='sub'){const p=arr.find(x=>x.id===parent);if(p&&p.role!=='parent')p.role='parent'}
       if(wasParent&&role!=='parent')arr.forEach(x=>{if(x.role==='sub'&&x.parent===t.id){x.role='none';x.parent=''}});
@@ -1255,7 +1328,7 @@ function readSheet(ws){
   for(let c=range.s.c;c<=range.e.c;c++){const v=norm(cellVal(ws,hr,c));if(v&&!(v in head))head[v]=c}
   const col=(...names)=>{for(const n of names){const k=n.replace(/\s/g,'').toLowerCase();if(k in head)return head[k]}return -1};
   const C={name:col('구분','회사','회사명'),join:col('참여여부','참여'),co:col('조회서'),mail:col('메일발송'),post:col('우편발송'),reply:col('회신','회신여부'),
-    ro:col('보고서'),sep:col('별도'),con:col('연결'),lobby:col('auditlobby','lobby'),sign:col('sign-off','signoff'),agm:col('주주총회','주총'),note:col('비고'),grp:col('연결그룹'),fld:col('필드'),ica:col('ica여부','ica','인차지')};
+    ro:col('보고서'),sep:col('별도'),con:col('연결'),lobby:col('auditlobby','lobby'),sign:col('sign-off','signoff'),agm:col('주주총회','주총'),note:col('비고'),grp:col('연결그룹'),fld:col('필드'),ica:col('ica여부','ica','인차지'),fold:col('그룹','폴더','그룹(폴더)')};
   if(C.note<0&&C.agm>=0)C.note=C.agm+1;
   const g=(r,k)=>C[k]>=0?cellVal(ws,r,C[k]):null;
   const out=[], parentByName={};
@@ -1264,6 +1337,7 @@ function readSheet(ws){
     const c=blank(name);
     const j=str(g(r,'join')).toUpperCase(); c.join=j==='O'?'y':j==='X'?'n':'';
     c.confirmOwner=str(g(r,'co')); c.reportOwner=str(g(r,'ro'));
+    c.grp=str(g(r,'fold'));
     const ic=str(g(r,'ica')).toLowerCase(); c.ica=/^(y|yes|o|예)$/.test(ic)?'yes':'no';
     if(c.ica==='yes'){c.confirmOwner=c.confirmOwner||ME;c.reportOwner=c.reportOwner||ME}
     const D=str(g(r,'mail')),E=str(g(r,'post')),F=str(g(r,'reply'));
@@ -1287,7 +1361,7 @@ function readSheet(ws){
   }
   out.forEach(c=>{if(c._parentName){const p=parentByName[c._parentName];if(p){c.role='sub';c.parent=p.id;if(p.role!=='parent')p.role='parent'}}delete c._parentName});
   // 진행 상황 열(별도)이 있으면 전체 양식, 없으면 담당자 같은 일부 정보만 있는 표
-  return {rows:out,full:C.sep>=0,has:{join:C.join>=0,co:C.co>=0,ro:C.ro>=0,agm:C.agm>=0,fld:C.fld>=0,ica:C.ica>=0,note:C.note>=0&&C.sep>=0}};
+  return {rows:out,full:C.sep>=0,has:{join:C.join>=0,co:C.co>=0,ro:C.ro>=0,agm:C.agm>=0,fld:C.fld>=0,ica:C.ica>=0,fold:C.fold>=0,note:C.note>=0&&C.sep>=0}};
 }
 const keyName=s=>String(s||'').replace(/\s/g,'').toLowerCase();
 function mergeInto(y,res){
@@ -1298,6 +1372,7 @@ function mergeInto(y,res){
     if(!t){t=blank(r.name);arr.push(t);add++}
     const set=(k,v)=>{if(v!==''&&v!=null&&t[k]!==v){t[k]=v;changed=true}};
     if(res.has.ica)set('ica',r.ica);
+    if(res.has.fold)set('grp',r.grp);
     if(res.has.co)set('confirmOwner',r.confirmOwner);
     if(res.has.ro)set('reportOwner',r.reportOwner);
     if(r.ica==='yes'){if(!t.confirmOwner)set('confirmOwner',ME);if(!t.reportOwner)set('reportOwner',ME)}
@@ -1913,7 +1988,7 @@ $('exportBtn').onclick=async()=>{
   const wb=XLSX.utils.book_new();
   yearsSorted().forEach(y=>{
     const arr=ordered(state.years[y]), names=Object.fromEntries(state.years[y].map(c=>[c.id,c.name]));
-    const aoa=[['구분','참여여부','조회서','메일발송','우편발송','회신','보고서','별도','연결','Audit lobby','Sign-off','주주총회','비고','연결그룹','필드','ICA여부']];
+    const aoa=[['구분','참여여부','조회서','메일발송','우편발송','회신','보고서','별도','연결','Audit lobby','Sign-off','주주총회','비고','연결그룹','필드','ICA여부','그룹']];
     arr.forEach((c,i)=>{
       const r=i+2;
       const D=c.confirm==='na'?'N/A':['sent','partial','done'].includes(c.confirm)?'O':'';
@@ -1923,7 +1998,7 @@ $('exportBtn').onclick=async()=>{
       aoa.push([c.name,c.join==='y'?'O':c.join==='n'?'X':'',c.confirmOwner,D,c.confirm==='na'?'N/A':'',F,c.reportOwner,rep(c.sep),c.role==='parent'?rep(c.con)||'진행 전':'N/A',
         c.agm?{t:'n',f:`L${r}-${Number(c.lobbyOffset)||0}`,z:'yyyy-mm-dd'}:'',c.signoff?'O':'',agm,c.note,
         c.role==='parent'?'연결 작성':c.role==='sub'&&names[c.parent]?'종속: '+names[c.parent]:'',
-        fieldRanges(c.field).map(r=>r[0]===r[1]?r[0]:r[0]+'~'+r[1]).join(', '),c.ica==='yes'?'yes':'no']);
+        fieldRanges(c.field).map(r=>r[0]===r[1]?r[0]:r[0]+'~'+r[1]).join(', '),c.ica==='yes'?'yes':'no',c.grp||'']);
     });
     const ws=XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols']=[14,8,8,8,8,10,8,8,8,12,8,12,40,16,30].map(w=>({wch:w}));

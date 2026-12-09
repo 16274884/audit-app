@@ -401,6 +401,9 @@ const openSet=new Set();
 /* 그룹(폴더): 회사 위에 이름만 있는 묶음. 열고 닫은 상태는 이 기기에만 기억해요 */
 const grpOpen=new Set((()=>{try{return JSON.parse(localStorage.getItem('audit-ui-grp')||'[]')}catch(e){return []}})());
 const saveGrpOpen=()=>{try{localStorage.setItem('audit-ui-grp',JSON.stringify([...grpOpen]))}catch(e){}};
+function grpSaved(){const m=state.settings.groups=state.settings.groups||{};return m[cur]=m[cur]||[]}
+function yearGroups(){return [...new Set([...grpSaved(),...list().map(c=>c.grp).filter(Boolean)])].sort((a,b)=>collator.compare(a,b))}
+function grpForget(g){const a=grpSaved(),i=a.indexOf(g);if(i>=0)a.splice(i,1)}
 function allGroups(){const s=new Set();Object.values(state.years).forEach(a=>a.forEach(c=>{c.grp&&s.add(c.grp)}));return [...s].sort((a,b)=>collator.compare(a,b))}
 let flt=null;
 let view='list';
@@ -739,7 +742,8 @@ function renderMain(){
   const add=document.createElement('button'); add.type='button'; add.className='addbtn'; add.textContent='+ 회사 추가'; add.onclick=()=>openEdit(null);
   const all=document.createElement('button'); all.type='button'; all.className='linkbtn'; all.id='allBtn';
   all.onclick=()=>{const ids=(shown||[...inn,...und]).map(c=>c.id), every=ids.length&&ids.every(i=>openSet.has(i));ids.forEach(i=>every?openSet.delete(i):openSet.add(i));renderMain()};
-  const btns=document.createElement('span'); btns.className='meta-btns'; btns.append(all,add);
+  const gbtn=document.createElement('button'); gbtn.type='button'; gbtn.className='addbtn'; gbtn.textContent='그룹 관리'; gbtn.onclick=openGroups;
+  const btns=document.createElement('span'); btns.className='meta-btns'; btns.append(all,gbtn,add);
   meta.appendChild(btns); m.appendChild(meta);
 
   const listEl=document.createElement('div'); listEl.className='list';
@@ -750,7 +754,7 @@ function renderMain(){
   else{
     if(inn.length){
       if(und.length){const h=document.createElement('div'); h.className='sec-h'; h.textContent=`참여 ${inn.length}곳`; listEl.appendChild(h)}
-      putCards(listEl,inn);
+      putCards(listEl,inn,true);
     }
     if(und.length){
       const h=document.createElement('div'); h.className='sec-h'; h.textContent=`참여 여부 미정 ${und.length}곳`; listEl.appendChild(h);
@@ -777,8 +781,9 @@ function renderMain(){
 }
 
 /* 그룹이 있는 회사는 그룹 이름 자리에 폴더 하나로 모아 보여줘요 */
-function putCards(listEl,arr){
+function putCards(listEl,arr,withEmpty){
   const byG={}, solo=[];
+  if(withEmpty)grpSaved().forEach(g=>{byG[g]=[]});
   arr.forEach(c=>{if(c.grp)(byG[c.grp]=byG[c.grp]||[]).push(c);else solo.push(c)});
   // 연결 작성 회사와 그 종속회사는 한 덩어리로 움직여요
   const blocks=[]; ordered(solo).forEach(c=>{if(c.role==='sub'&&solo.some(x=>x.id===c.parent)&&blocks.length)blocks[blocks.length-1].cs.push(c);else blocks.push({name:c.name,cs:[c]})});
@@ -789,11 +794,31 @@ function putCards(listEl,arr){
     const sg=mem.filter(c=>c.signoff).length;
     const fd=[...new Set(mem.flatMap(c=>fieldRanges(c.field).map(rangeTxt)))];
     const box=document.createElement('section'); box.className='grp'+(open?' open':''); box.dataset.grp=u.g;
-    box.innerHTML=`<button type="button" class="grp-h" aria-expanded="${open}"><span class="grp-ic" aria-hidden="true"></span><span class="grp-n"><b>${esc(u.g)}</b><span class="grp-s">${mem.length}곳 · Sign-off ${sg}/${mem.length}${fd.length===1?' · 필드 '+esc(fd[0]):''}</span></span><span class="chev" aria-hidden="true">▾</span></button><button type="button" class="linkbtn grp-m">그룹 관리</button><div class="grp-b"></div>`;
+    box.innerHTML=`<button type="button" class="grp-h" aria-expanded="${open}"><span class="grp-ic" aria-hidden="true"></span><span class="grp-n"><b>${esc(u.g)}</b><span class="grp-s">${mem.length?'':'아직 회사가 없어요 · '}${mem.length}곳 · Sign-off ${sg}/${mem.length}${fd.length===1?' · 필드 '+esc(fd[0]):''}</span></span><span class="chev" aria-hidden="true">▾</span></button><button type="button" class="linkbtn grp-m">그룹 관리</button><div class="grp-b"></div>`;
     box.querySelector('.grp-h').onclick=()=>{open?grpOpen.delete(u.g):grpOpen.add(u.g);saveGrpOpen();renderMain()};
     box.querySelector('.grp-m').onclick=()=>openGroup(u.g);
     if(open){const b=box.querySelector('.grp-b');mem.forEach((c,i)=>b.appendChild(card(c,mem[i-1])))}
     listEl.appendChild(box);
+  });
+}
+function openGroups(){
+  openSheet(sh=>{
+    const gs=yearGroups();
+    sh.innerHTML=`<div><h4>그룹 관리</h4><div class="sub">FY${cur}</div></div>
+      <div class="form">
+        <label class="f">새 그룹 만들기<span class="inline"><input id="ngName" placeholder="예: 지산그룹" autocomplete="off" style="flex:1;width:auto;min-width:0;text-align:left"><button type="button" class="btn primary" id="ngAdd">만들기</button></span></label>
+        <span class="fine">만든 뒤 그 그룹에 넣을 회사를 고르면 회사가 그룹 아래로 들어가요.</span>
+        <div class="f">만든 그룹<div class="opts" id="gList"></div></div>
+      </div>
+      <div class="sheet-foot"><button type="button" class="btn" id="gsClose">닫기</button></div>`;
+    const q=x=>sh.querySelector(x), gl=q('#gList');
+    if(!gs.length)gl.innerHTML='<span class="fine">아직 그룹이 없어요.</span>';
+    gs.forEach(g=>{const n=list().filter(c=>c.grp===g).length;const b=document.createElement('button');b.type='button';b.className='opt';b.innerHTML=`<span><b>${esc(g)}</b></span><span class="fine">${n}곳 ›</span>`;b.onclick=()=>openGroup(g);gl.appendChild(b)});
+    q('#gsClose').onclick=closeSheet;
+    const make=()=>{const n=q('#ngName').value.trim();if(!n){q('#ngName').focus();return}
+      if(!yearGroups().includes(n)){snapshot();grpSaved().push(n);grpOpen.add(n);saveGrpOpen();commit(`${n} 그룹을 만들었어요`)}
+      openGroup(n)};
+    q('#ngAdd').onclick=make; q('#ngName').onkeydown=e=>{if(e.key==='Enter')make()};
   });
 }
 function openGroup(g){
@@ -801,24 +826,31 @@ function openGroup(g){
   openSheet(sh=>{
     sh.innerHTML=`<div><h4>${esc(g)}</h4><div class="sub">FY${cur} · ${mem().length}곳</div></div>
       <div class="form">
-        <div class="f">안에 있는 회사<div class="fine">${mem().map(c=>esc(c.name)).sort((a,b)=>collator.compare(a,b)).join(' · ')}</div></div>
-        <label class="f">그룹 이름 바꾸기<span class="inline"><input id="gName" value="${esc(g)}" autocomplete="off" style="flex:1;width:auto;min-width:0"><button type="button" class="btn" id="gRen">바꾸기</button></span></label>
-        <button type="button" class="btn" id="gUn">그룹만 풀기 (회사는 목록에 그대로)</button>
+        <div class="f"><span id="gCnt">그룹에 넣을 회사 (누르면 들어가고, 한 번 더 누르면 빠져요)</span><div class="chips2" id="gPick"></div></div>
+        <label class="f">그룹 이름 바꾸기<span class="inline"><input id="gName" value="${esc(g)}" autocomplete="off" style="flex:1;width:auto;min-width:0;text-align:left"><button type="button" class="btn" id="gRen">바꾸기</button></span></label>
+        <button type="button" class="btn" id="gUn">그룹 지우기 (회사는 목록에 그대로)</button>
         <button type="button" class="btn danger" id="gDel">그룹과 안의 회사 모두 삭제</button>
         <div class="confirm" id="gDelBox" hidden>FY${cur}에서 ${esc(g)}의 회사 ${mem().length}곳을 모두 지울까요? 진행 상황도 함께 지워져요. 다른 연도 기록은 그대로예요.<button type="button" class="btn danger" id="gDelYes">삭제</button><button type="button" class="btn" id="gDelNo">취소</button></div>
       </div>
       <div class="sheet-foot"><button type="button" class="btn" id="gClose">닫기</button></div>`;
     const q=x=>sh.querySelector(x);
     q('#gClose').onclick=closeSheet;
+    const pick=q('#gPick');
+    list().slice().sort((a,b)=>collator.compare(a.name,b.name)).forEach(c=>{
+      const b=document.createElement('button'); b.type='button'; b.className='co-chip'; b.setAttribute('aria-pressed',c.grp===g);
+      const draw=()=>{b.setAttribute('aria-pressed',c.grp===g);b.innerHTML=esc(c.name)+(c.grp&&c.grp!==g?` <span class="fine">· ${esc(c.grp)}</span>`:'');sh.querySelector('.sub').textContent=`FY${cur} · ${mem().length}곳`};
+      b.onclick=()=>{snapshot();const was=c.grp===g;if(!grpSaved().includes(g))grpSaved().push(g);c.grp=was?'':g;draw();commit(was?`${c.name} · ${g}에서 뺐어요`:`${c.name} → ${g}`)};
+      draw(); pick.appendChild(b);
+    });
     q('#gRen').onclick=()=>{const n=q('#gName').value.trim();if(!n||n===g){q('#gName').focus();return}
-      snapshot();mem().forEach(c=>{c.grp=n});if(grpOpen.delete(g)){grpOpen.add(n);saveGrpOpen()}closeSheet();commit(`그룹 이름을 ${n}(으)로 바꿨어요`)};
-    q('#gUn').onclick=()=>{snapshot();const n=mem().length;mem().forEach(c=>{c.grp=''});closeSheet();commit(`${g} 그룹을 풀었어요 · 회사 ${n}곳은 그대로예요`)};
+      snapshot();mem().forEach(c=>{c.grp=n});grpForget(g);if(!grpSaved().includes(n))grpSaved().push(n);if(grpOpen.delete(g)){grpOpen.add(n);saveGrpOpen()}closeSheet();commit(`그룹 이름을 ${n}(으)로 바꿨어요`)};
+    q('#gUn').onclick=()=>{snapshot();const n=mem().length;mem().forEach(c=>{c.grp=''});grpForget(g);closeSheet();commit(`${g} 그룹을 풀었어요 · 회사 ${n}곳은 그대로예요`)};
     q('#gDel').onclick=()=>{q('#gDelBox').hidden=false};
     q('#gDelNo').onclick=()=>{q('#gDelBox').hidden=true};
     q('#gDelYes').onclick=()=>{
       snapshot();const ids=new Set(mem().map(c=>c.id)), arr=state.years[cur];
       arr.forEach(x=>{if(x.role==='sub'&&ids.has(x.parent)){x.role='none';x.parent=''}});
-      state.years[cur]=arr.filter(x=>!ids.has(x.id));
+      state.years[cur]=arr.filter(x=>!ids.has(x.id)); grpForget(g);
       closeSheet();commit(`${g} 그룹과 회사 ${ids.size}곳을 지웠어요`);
     };
   });

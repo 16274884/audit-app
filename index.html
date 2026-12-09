@@ -176,6 +176,7 @@ h1{font-size:22px;font-weight:700;margin:0;letter-spacing:-.01em}
 .grp-s{font-size:12px;color:var(--muted)}
 .grp-h .chev{transition:transform .15s}
 .grp.open>.grp-h .chev{transform:rotate(180deg)}
+.grp-m{align-self:flex-start;margin:-6px 0 8px 42px;font-size:12px}
 .grp-b{display:flex;flex-direction:column;gap:8px;padding:0 8px 8px 18px}
 .grp-b:empty{display:none}
 .ev.grp{outline:1.5px dashed color-mix(in srgb,currentColor 55%,transparent);outline-offset:-1.5px}
@@ -788,10 +789,38 @@ function putCards(listEl,arr){
     const sg=mem.filter(c=>c.signoff).length;
     const fd=[...new Set(mem.flatMap(c=>fieldRanges(c.field).map(rangeTxt)))];
     const box=document.createElement('section'); box.className='grp'+(open?' open':''); box.dataset.grp=u.g;
-    box.innerHTML=`<button type="button" class="grp-h" aria-expanded="${open}"><span class="grp-ic" aria-hidden="true"></span><span class="grp-n"><b>${esc(u.g)}</b><span class="grp-s">${mem.length}곳 · Sign-off ${sg}/${mem.length}${fd.length===1?' · 필드 '+esc(fd[0]):''}</span></span><span class="chev" aria-hidden="true">▾</span></button><div class="grp-b"></div>`;
+    box.innerHTML=`<button type="button" class="grp-h" aria-expanded="${open}"><span class="grp-ic" aria-hidden="true"></span><span class="grp-n"><b>${esc(u.g)}</b><span class="grp-s">${mem.length}곳 · Sign-off ${sg}/${mem.length}${fd.length===1?' · 필드 '+esc(fd[0]):''}</span></span><span class="chev" aria-hidden="true">▾</span></button><button type="button" class="linkbtn grp-m">그룹 관리</button><div class="grp-b"></div>`;
     box.querySelector('.grp-h').onclick=()=>{open?grpOpen.delete(u.g):grpOpen.add(u.g);saveGrpOpen();renderMain()};
+    box.querySelector('.grp-m').onclick=()=>openGroup(u.g);
     if(open){const b=box.querySelector('.grp-b');mem.forEach((c,i)=>b.appendChild(card(c,mem[i-1])))}
     listEl.appendChild(box);
+  });
+}
+function openGroup(g){
+  const mem=()=>state.years[cur].filter(c=>c.grp===g);
+  openSheet(sh=>{
+    sh.innerHTML=`<div><h4>${esc(g)}</h4><div class="sub">FY${cur} · ${mem().length}곳</div></div>
+      <div class="form">
+        <div class="f">안에 있는 회사<div class="fine">${mem().map(c=>esc(c.name)).sort((a,b)=>collator.compare(a,b)).join(' · ')}</div></div>
+        <label class="f">그룹 이름 바꾸기<span class="inline"><input id="gName" value="${esc(g)}" autocomplete="off" style="flex:1;width:auto;min-width:0"><button type="button" class="btn" id="gRen">바꾸기</button></span></label>
+        <button type="button" class="btn" id="gUn">그룹만 풀기 (회사는 목록에 그대로)</button>
+        <button type="button" class="btn danger" id="gDel">그룹과 안의 회사 모두 삭제</button>
+        <div class="confirm" id="gDelBox" hidden>FY${cur}에서 ${esc(g)}의 회사 ${mem().length}곳을 모두 지울까요? 진행 상황도 함께 지워져요. 다른 연도 기록은 그대로예요.<button type="button" class="btn danger" id="gDelYes">삭제</button><button type="button" class="btn" id="gDelNo">취소</button></div>
+      </div>
+      <div class="sheet-foot"><button type="button" class="btn" id="gClose">닫기</button></div>`;
+    const q=x=>sh.querySelector(x);
+    q('#gClose').onclick=closeSheet;
+    q('#gRen').onclick=()=>{const n=q('#gName').value.trim();if(!n||n===g){q('#gName').focus();return}
+      snapshot();mem().forEach(c=>{c.grp=n});if(grpOpen.delete(g)){grpOpen.add(n);saveGrpOpen()}closeSheet();commit(`그룹 이름을 ${n}(으)로 바꿨어요`)};
+    q('#gUn').onclick=()=>{snapshot();const n=mem().length;mem().forEach(c=>{c.grp=''});closeSheet();commit(`${g} 그룹을 풀었어요 · 회사 ${n}곳은 그대로예요`)};
+    q('#gDel').onclick=()=>{q('#gDelBox').hidden=false};
+    q('#gDelNo').onclick=()=>{q('#gDelBox').hidden=true};
+    q('#gDelYes').onclick=()=>{
+      snapshot();const ids=new Set(mem().map(c=>c.id)), arr=state.years[cur];
+      arr.forEach(x=>{if(x.role==='sub'&&ids.has(x.parent)){x.role='none';x.parent=''}});
+      state.years[cur]=arr.filter(x=>!ids.has(x.id));
+      closeSheet();commit(`${g} 그룹과 회사 ${ids.size}곳을 지웠어요`);
+    };
   });
 }
 function card(c,prev){

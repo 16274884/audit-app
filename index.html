@@ -87,7 +87,7 @@ h1{font-size:22px;font-weight:700;margin:0;letter-spacing:-.01em}
 .legend{display:flex;gap:12px;font-size:11px;color:var(--muted);padding:0 4px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .lg{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
-.lg.field{background:var(--accent)} .lg.field.ica{background:var(--ica)} .lg.lobby{background:var(--warn)} .lg.agm{background:var(--danger)}
+.lg.field{background:var(--accent)} .lg.memo{background:var(--muted)} .lg.field.ica{background:var(--ica)} .lg.lobby{background:var(--warn)} .lg.agm{background:var(--danger)}
 .cgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .cdow{font-size:11px;text-align:center;color:var(--muted);padding:2px 0}
 .cdow.sun{color:var(--danger)} .cdow.sat{color:var(--prog)}
@@ -101,6 +101,17 @@ h1{font-size:22px;font-weight:700;margin:0;letter-spacing:-.01em}
 .cday.inrange{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent)}
 .ev{font-size:10px;line-height:1.35;border-radius:4px;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .ev.field{background:var(--accent);color:var(--accent-ink)}
+.ev.memo{background:var(--surface);color:var(--ink);border:1px solid var(--line);font-weight:500}
+.memo-box{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.memo-list{display:flex;flex-direction:column;gap:6px}
+.memo-it{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.memo-it .lg{margin-top:5px;flex:none}
+.memo-t{flex:1;min-width:0;white-space:pre-wrap;word-break:break-all;font-size:14px}
+.memo-t em{display:block;font-style:normal;font-size:11px;color:var(--muted)}
+.memo-it textarea{flex:1;min-width:0}
+.memo-add{display:flex;gap:8px;align-items:stretch}
+.linkbtn.danger{color:var(--danger)}
+.memo-add textarea,.memo-it textarea{flex:1;min-width:0;resize:vertical;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
 .ev.field.ica{background:var(--ica);color:#fff}
 .tag.ica{background:var(--ica);color:#fff;border-color:var(--ica)}
 .ev.lobby{background:var(--warn-soft);color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn)}
@@ -1054,6 +1065,37 @@ function calEvents(comps){
   Object.values(ev).forEach(a=>a.sort((x,y)=>rank[x.t]-rank[y.t]||collator.compare(x.c.name,y.c.name)));
   return ev;
 }
+/* 달력 메모: {id, t:내용, s:시작일, e:끝일} */
+function memos(){return state.settings.memos=state.settings.memos||[]}
+function memosAt(k){return memos().filter(x=>x.s<=k&&k<=(x.e||x.s))}
+function memoBox(sh,a,b,anchor){
+  const box=document.createElement('div'); box.className='memo-box';
+  const draw=()=>{
+    const ms=memos().filter(x=>x.s<=b&&a<=(x.e||x.s)).sort((x,y)=>x.s<y.s?-1:x.s>y.s?1:0);
+    box.innerHTML=`<div class="f">메모${a===b?'':` · ${md(a)} ~ ${md(b)}`}</div><div class="memo-list"></div>
+      <div class="memo-add"><textarea rows="2" placeholder="${a===b?'이날 메모 (예: 재고실사 자료 요청, 담당자 통화)':'이 기간 메모'}"></textarea><button type="button" class="btn primary">메모 추가</button></div>`;
+    const ls=box.querySelector('.memo-list');
+    ms.forEach(x=>{
+      const r=document.createElement('div'); r.className='memo-it';
+      r.innerHTML=`<i class="lg memo"></i><div class="memo-t"><span></span>${x.e&&x.e!==x.s?`<em>${md(x.s)} ~ ${md(x.e)}</em>`:''}</div><button type="button" class="linkbtn me">수정</button><button type="button" class="linkbtn danger md" aria-label="메모 삭제">삭제</button>`;
+      r.querySelector('.memo-t span').textContent=x.t;
+      r.querySelector('.md').onclick=()=>{snapshot();const a2=memos(),i=a2.indexOf(x);if(i>=0)a2.splice(i,1);commit('메모를 지웠어요');draw()};
+      r.querySelector('.me').onclick=()=>{
+        r.innerHTML='<textarea rows="2"></textarea><button type="button" class="btn primary">저장</button>';
+        const ta=r.querySelector('textarea'); ta.value=x.t; ta.focus();
+        r.querySelector('button').onclick=()=>{const t=ta.value.trim();snapshot();if(t)x.t=t;else{const a2=memos(),i=a2.indexOf(x);if(i>=0)a2.splice(i,1)}commit(t?'메모를 고쳤어요':'메모를 지웠어요');draw()};
+      };
+      ls.appendChild(r);
+    });
+    const ta=box.querySelector('.memo-add textarea');
+    const add=()=>{const t=ta.value.trim();if(!t){ta.focus();return}
+      snapshot();memos().push({id:uid(),t,s:a,e:b===a?'':b});commit(a===b?`${md(a)} 메모를 넣었어요`:`${md(a)} ~ ${md(b)} 메모를 넣었어요`);draw()};
+    box.querySelector('.memo-add button').onclick=add;
+    ta.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();add()}};
+  };
+  draw();
+  anchor?sh.insertBefore(box,anchor):sh.appendChild(box);
+}
 function renderCalendar(m,comps){
   if(!calView){
     // 달력은 항상 오늘이 있는 달부터 보여줘요
@@ -1063,8 +1105,8 @@ function renderCalendar(m,comps){
   const {y,m:mo}=calView;
   const box=document.createElement('section'); box.className='calbox';
   box.innerHTML=`<div class="cal-head"><h2 class="mono">${y}. ${pad(mo)}</h2><div class="nav"><button type="button" class="cprev" aria-label="이전 달">‹</button><button type="button" class="ctoday">오늘</button><button type="button" class="cnext" aria-label="다음 달">›</button></div></div>
-    <div class="legend"><span><i class="lg field"></i>필드</span>${comps.some(c=>c.ica==='yes')?'<span><i class="lg field ica"></i>필드(인차지)</span>':''}${invY().items.some(it=>(it.dates||[]).length)?'<span><i class="lg inv"></i>재고실사</span>':''}<span><i class="lg lobby"></i>Audit Lobby</span><span><i class="lg agm"></i>주총</span></div>
-    <div class="cgrid"></div><p class="fine">날짜를 누르면 그날 일정을 보고 필드를 추가할 수 있어요. 여러 날은 시작일을 꾹 누른 채 끝나는 날까지 끌어 주세요.</p>`;
+    <div class="legend"><span><i class="lg field"></i>필드</span>${comps.some(c=>c.ica==='yes')?'<span><i class="lg field ica"></i>필드(인차지)</span>':''}${invY().items.some(it=>(it.dates||[]).length)?'<span><i class="lg inv"></i>재고실사</span>':''}<span><i class="lg lobby"></i>Audit Lobby</span>${memos().some(x=>x.s<=`${y}-${pad(mo)}-31`&&`${y}-${pad(mo)}-01`<=(x.e||x.s))?'<span><i class="lg memo"></i>메모</span>':''}<span><i class="lg agm"></i>주총</span></div>
+    <div class="cgrid"></div><p class="fine">날짜를 누르면 그날 일정을 보고 필드나 메모를 추가할 수 있어요. 여러 날은 시작일을 꾹 누른 채 끝나는 날까지 끌어 주세요.</p>`;
   box.querySelector('.cprev').onclick=()=>{calView.m--;if(calView.m<1){calView.m=12;calView.y--}renderMain()};
   box.querySelector('.cnext').onclick=()=>{calView.m++;if(calView.m>12){calView.m=1;calView.y++}renderMain()};
   box.querySelector('.ctoday').onclick=()=>{const t=parseKey(todayKey);calView={y:t.getFullYear(),m:t.getMonth()+1};renderMain()};
@@ -1075,9 +1117,9 @@ function renderCalendar(m,comps){
   for(let d=1;d<=days;d++){
     const k=`${y}-${pad(mo)}-${pad(d)}`, w=(first+d-1)%7, list=ev[k]||[], h=HOLIDAYS[k];
     const b=document.createElement('button'); b.type='button'; b.className='cday'+(w===0||h?' sun':w===6?' sat':'')+(k===todayKey?' today':''); b.dataset.key=k;
-    const ml=grpMerge(list), show=ml.slice(0,3);
+    const ml=grpMerge(list).concat(memosAt(k).map(x=>({t:'memo',c:{name:x.t}}))), show=ml.slice(0,3);
     b.innerHTML=`<span class="dn">${d}</span>${h?`<span class="hn">${esc(h.length>4?h.slice(0,4):h)}</span>`:''}${show.map(e=>`<span class="ev ${e.t}${e.ica?' ica':''}${e.grp?' grp':''}${e.t==='lobby'&&e.c.signoff?' done':''}">${esc(e.c.name)}</span>`).join('')}${ml.length>3?`<span class="more">+${ml.length-3}</span>`:''}`;
-    b.setAttribute('aria-label',`${mo}월 ${d}일${h?' '+h:''}${list.length?' 일정 '+list.length+'개':''}`);
+    b.setAttribute('aria-label',`${mo}월 ${d}일${h?' '+h:''}${list.length?' 일정 '+list.length+'개':''}${memosAt(k).length?' 메모 '+memosAt(k).length+'개':''}`);
     b.onclick=()=>{if(calSuppress){calSuppress=false;return}openDay(k,comps)};
     g.appendChild(b);
   }
@@ -1086,14 +1128,17 @@ function renderCalendar(m,comps){
 
   // agenda for the month
   const ag=document.createElement('section'); ag.className='agenda';
-  const ks=Object.keys(ev).filter(k=>k.startsWith(`${y}-${pad(mo)}-`)).sort();
+  const ym0=`${y}-${pad(mo)}-`, mFirst=ym0+'01', mLast=ym0+'31';
+  const memoAg={};  // 메모는 이 달 안에서 처음 걸리는 날에 한 번만 보여줘요
+  memos().forEach(x=>{const e2=x.e||x.s;if(x.s>mLast||e2<mFirst)return;const k=x.s<mFirst?mFirst:x.s;(memoAg[k]=memoAg[k]||[]).push(x)});
+  const ks=[...new Set([...Object.keys(ev).filter(k=>k.startsWith(ym0)),...Object.keys(memoAg)])].sort();
   ag.innerHTML=`<h3>${mo}월 일정</h3>`;
   if(!ks.length)ag.innerHTML+=`<p class="fine">이 달에는 일정이 없어요.</p>`;
   const ym=`${y}-${pad(mo)}-`, rangeAt={};
   comps.forEach(c=>fieldRanges(c.field).forEach(r=>{const days=(c.field||[]).filter(k=>k>=r[0]&&k<=r[1]&&k.startsWith(ym));if(days.length)rangeAt[c.id+'|'+days[0]]={r,n:(c.field||[]).filter(k=>k>=r[0]&&k<=r[1]).length};}));
   invY().items.forEach(it=>dayRanges(it.dates).forEach(r=>{const days=(it.dates||[]).filter(k=>k>=r[0]&&k<=r[1]&&k.startsWith(ym));if(days.length)rangeAt[it.id+'|'+days[0]]={r,n:r[2]}}));
-  const agEv=k=>ev[k].filter(e=>(e.t!=='field'&&e.t!=='inv')||rangeAt[e.c.id+'|'+k]);
-  ks.filter(k=>agEv(k).length).forEach(k=>{
+  const agEv=k=>(ev[k]||[]).filter(e=>(e.t!=='field'&&e.t!=='inv')||rangeAt[e.c.id+'|'+k]);
+  ks.filter(k=>agEv(k).length||memoAg[k]).forEach(k=>{
     const row=document.createElement('div'); row.className='ag-row';
     const d=parseKey(k);
     row.innerHTML=`<div class="ag-d mono${k===todayKey?' now':''}">${d.getMonth()+1}/${d.getDate()}<span>${DOW[d.getDay()]}</span></div><div class="ag-items"></div>`;
@@ -1107,6 +1152,13 @@ function renderCalendar(m,comps){
       if(e.t!=='inv'&&e.c.grp)seen[e.c.grp+'|'+what]={n:1,el:s};
       s.innerHTML=`<i class="lg ${e.t}${e.ica?' ica':''}"></i><span class="agn">${esc(e.c.name)}</span> <em>${e.t==='inv'?'재고실사'+(ri&&ri.n>1?' '+rangeTxt(ri.r)+' ('+ri.n+'일)':'')+(e.c.place?' · '+esc(e.c.place):''):e.t==='field'?(e.ica?'필드(인차지)':'필드')+(ri&&ri.n>1?' '+rangeTxt(ri.r)+' ('+ri.n+'일)':''):e.t==='agm'?'주주총회':'Audit Lobby · '+(e.c.signoff?'Sign-off 완료':'Sign-off 전')}</em>`;
       s.onclick=()=>e.t==='inv'?openInvEdit(e.c.id):openDay(k,comps);
+      it.appendChild(s);
+    });
+    (memoAg[k]||[]).forEach(x=>{
+      const s=document.createElement('button'); s.type='button'; s.className='ag-it memo';
+      s.innerHTML=`<i class="lg memo"></i><span class="agn"></span>${x.e&&x.e!==x.s?` <em>${md(x.s)} ~ ${md(x.e)}</em>`:''}`;
+      s.querySelector('.agn').textContent=x.t;
+      s.onclick=()=>x.e&&x.e!==x.s?openRange(x.s,x.e,comps):openDay(x.s,comps);
       it.appendChild(s);
     });
     ag.appendChild(row);
@@ -1189,6 +1241,7 @@ function openDay(k,comps){
       });
       sh.appendChild(l);
     }
+    memoBox(sh,k,k);
     pickCompanies(sh,comps,[k],'이날 필드 나간 회사 (누르면 넣고, 한 번 더 누르면 빠져요)');
     const f=document.createElement('div'); f.className='sheet-foot'; f.innerHTML='<button type="button" class="btn">닫기</button>'; f.firstChild.onclick=closeSheet; sh.appendChild(f);
   });
@@ -1198,7 +1251,8 @@ function openRange(a,b,comps){
   openSheet(sh=>{
     sh.innerHTML=`<div><h4>${md(a)} ~ ${md(b)}</h4><div class="sub">주말·공휴일 빼고 평일 ${days.length}일</div></div>`;
     if(!days.length){sh.innerHTML+='<p class="fine">그 사이에 평일이 없어요.</p>'}
-    else pickCompanies(sh,comps,days,'이 기간 필드 나간 회사');
+    memoBox(sh,a,b);
+    if(days.length)pickCompanies(sh,comps,days,'이 기간 필드 나간 회사');
     const f=document.createElement('div'); f.className='sheet-foot'; f.innerHTML='<button type="button" class="btn">닫기</button>'; f.firstChild.onclick=closeSheet; sh.appendChild(f);
   });
 }
